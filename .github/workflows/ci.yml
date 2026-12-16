@@ -1,0 +1,59 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: npx -y @redocly/cli@2 lint contracts/openapi.yaml
+      - name: SDKs match the contract
+        run: |
+          for g in "typescript-fetch sdks/typescript npmName=@lanefield/freight,supportsES6=true" "python sdks/python packageName=lanefield,projectName=lanefield"; do
+            set -- $g
+            docker run --rm -v "$PWD:/w" -u "$(id -u)" openapitools/openapi-generator-cli:v7.17.0 generate -i /w/contracts/openapi.yaml -g $1 -o /w/$2 --additional-properties=$3 > /dev/null
+          done
+          git diff --exit-code -- sdks
+
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "21" }
+      - uses: gradle/actions/setup-gradle@v5
+      - run: ./gradlew test --no-daemon
+        working-directory: api
+
+  e2e:
+    needs: [contract, api]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - name: Stack, smoke through Kong, contract fuzzing, k6
+        run: bash scripts/verify.sh
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with: { name: results, path: "artifacts/\nloadtest/summary.json" }
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: "22" }
+      - run: npm ci && npm run build
+        working-directory: web
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive && terraform init -backend=false && terraform validate
+        working-directory: deploy/terraform
+      - uses: bridgecrewio/checkov-action@v12
+        with: { directory: deploy/terraform, framework: terraform, soft_fail: true }
