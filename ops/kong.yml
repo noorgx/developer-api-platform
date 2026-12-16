@@ -1,0 +1,29 @@
+# Kong (DB-less, declarative). Public edge: routes the API and the token endpoint only; /admin and
+# /actuator are not routed. Coarse protection here; per-account limits are in the API (plan-aware).
+_format_version: "3.0"
+services:
+  - name: lanefield-api
+    url: http://api:8080
+    connect_timeout: 2000
+    read_timeout: 30000
+    retries: 1
+    routes:
+      - name: public-api
+        paths: ["/v1", "/v2"]
+        strip_path: false
+        protocols: ["http", "https"]
+      - name: oauth2
+        paths: ["/oauth2/token", "/oauth2/jwks"]
+        strip_path: false
+        methods: ["POST", "GET"]
+plugins:
+  - name: rate-limiting
+    config: { second: 1000, policy: local, limit_by: ip, hide_client_headers: true }
+  - name: request-size-limiting
+    config: { allowed_payload_size: 1, size_unit: megabytes }
+  - name: correlation-id
+    config: { header_name: Request-Id, generator: uuid, echo_downstream: true }
+  - name: prometheus
+    config: { status_code_metrics: true, latency_metrics: true }
+  - name: cors
+    config: { origins: ["http://localhost:5196"], methods: [GET, POST], headers: [Content-Type, X-API-Key, Authorization, Idempotency-Key], exposed_headers: [RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, Request-Id] }
