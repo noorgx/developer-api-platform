@@ -1,0 +1,380 @@
+openapi: 3.1.0
+info:
+  title: Lanefield Freight API
+  version: "2.0.0"
+  summary: Create and track shipments, receive signed webhooks.
+  description: |
+    Showcase API (fictional company). Authenticate with an API key (`X-API-Key: lf_test_...`) or an
+    OAuth2 access token from the client credentials flow (`POST /oauth2/token`).
+
+    - Rate limits are per account plan; every response carries `RateLimit-Limit`,
+      `RateLimit-Remaining` and `RateLimit-Reset`, and a 429 carries `Retry-After`.
+    - `POST` requests take an `Idempotency-Key`: a retry with the same key returns the first response.
+    - Errors are `application/problem+json` (RFC 9457).
+    - `/v1` is deprecated (responses carry `Deprecation` and `Sunset` headers); use `/v2`.
+  contact: { name: Developer support, url: https://developers.lanefield.example }
+servers:
+  - url: http://localhost:8000
+    description: Local (through Kong)
+security:
+  - apiKey: []
+  - oauth2: [shipments]
+
+paths:
+  /v2/shipments:
+    post:
+      operationId: createShipment
+      summary: Create a shipment
+      tags: [shipments]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ShipmentCreate" }
+      responses:
+        "201":
+          description: Created
+          headers:
+            RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            RateLimit-Remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+            RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Shipment" }
+        "200":
+          description: Replay of an earlier request with the same Idempotency-Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Shipment" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    get:
+      operationId: listShipments
+      summary: List shipments, newest first
+      tags: [shipments]
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: starting_after
+          in: query
+          description: Cursor, the id of the last shipment of the previous page
+          schema: { type: string, pattern: "^shp_[A-Za-z0-9]{1,40}$" }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/ShipmentStatus" }
+      responses:
+        "200":
+          description: A page of shipments
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShipmentPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /v2/shipments/{id}:
+    get:
+      operationId: getShipment
+      summary: Get a shipment
+      tags: [shipments]
+      parameters: [{ $ref: "#/components/parameters/ShipmentId" }]
+      responses:
+        "200":
+          description: The shipment
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Shipment" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /v2/shipments/{id}/cancel:
+    post:
+      operationId: cancelShipment
+      summary: Cancel a shipment that has not been picked up
+      tags: [shipments]
+      parameters:
+        - { $ref: "#/components/parameters/ShipmentId" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      responses:
+        "200":
+          description: Cancelled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Shipment" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /v1/shipments/{id}:
+    get:
+      operationId: getShipmentV1
+      deprecated: true
+      summary: Get a shipment (v1, weight in grams)
+      tags: [v1]
+      parameters: [{ $ref: "#/components/parameters/ShipmentId" }]
+      responses:
+        "200":
+          description: The shipment in the v1 shape
+          headers:
+            Deprecation: { schema: { type: string }, description: "true" }
+            Sunset: { schema: { type: string }, description: HTTP date after which v1 is removed }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShipmentV1" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /v2/webhook_endpoints:
+    post:
+      operationId: createWebhookEndpoint
+      summary: Register a webhook endpoint (the signing secret is returned once)
+      tags: [webhooks]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WebhookEndpointCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebhookEndpointWithSecret" }
+        "200":
+          description: Replay of an earlier request with the same Idempotency-Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebhookEndpointWithSecret" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    get:
+      operationId: listWebhookEndpoints
+      summary: List webhook endpoints
+      tags: [webhooks]
+      responses:
+        "200":
+          description: Endpoints
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/WebhookEndpoint" } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+  /v2/events:
+    get:
+      operationId: listEvents
+      summary: Events of the account, newest first (what webhooks deliver)
+      tags: [webhooks]
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: Events with their delivery state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Event" } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /v2/events/{id}/redeliver:
+    post:
+      operationId: redeliverEvent
+      summary: Send an event to all endpoints again (after fixing a receiver)
+      tags: [webhooks]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "202": { description: Queued }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+    oauth2:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: /oauth2/token
+          scopes:
+            shipments: Create and read shipments and webhooks
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: A unique key per logical request (UUID). Kept 24 hours.
+      schema: { type: string, minLength: 8, maxLength: 100 }
+    ShipmentId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, pattern: "^shp_[A-Za-z0-9]{12,40}$" }
+  headers:
+    RateLimitLimit:
+      description: Requests allowed in the window (the plan's burst)
+      schema: { type: integer }
+    RateLimitRemaining:
+      description: Requests left right now
+      schema: { type: integer }
+    RateLimitReset:
+      description: Seconds until a request is available again
+      schema: { type: integer }
+  responses:
+    Problem:
+      description: Error
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    RateLimited:
+      description: Rate limit reached for the account's plan
+      headers:
+        Retry-After: { schema: { type: integer }, description: Seconds to wait }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+  schemas:
+    ShipmentStatus:
+      type: string
+      enum: [created, picked_up, in_transit, out_for_delivery, delivered, cancelled]
+    Address:
+      type: object
+      additionalProperties: false
+      required: [name, line1, city, postal_code, country]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, pattern: "^[^\\x00-\\x1F\\x7F]*[^\\x00-\\x20\\x7F][^\\x00-\\x1F\\x7F]*$", description: "no control characters, not only spaces" }
+        line1: { type: string, minLength: 1, maxLength: 200, pattern: "^[^\\x00-\\x1F\\x7F]*[^\\x00-\\x20\\x7F][^\\x00-\\x1F\\x7F]*$", description: "no control characters, not only spaces" }
+        city: { type: string, minLength: 1, maxLength: 100, pattern: "^[^\\x00-\\x1F\\x7F]*[^\\x00-\\x20\\x7F][^\\x00-\\x1F\\x7F]*$", description: "no control characters, not only spaces" }
+        postal_code: { type: string, minLength: 2, maxLength: 12, pattern: "^[^\\x00-\\x1F\\x7F]*[^\\x00-\\x20\\x7F][^\\x00-\\x1F\\x7F]*$", description: "no control characters, not only spaces" }
+        country: { type: string, pattern: "^[A-Z]{2}$", description: ISO 3166-1 alpha-2 }
+    Weight:
+      type: object
+      additionalProperties: false
+      required: [value, unit]
+      properties:
+        value: { type: number, exclusiveMinimum: 0, maximum: 1000000 }
+        unit: { type: string, enum: [g, kg, lb] }
+    ShipmentCreate:
+      type: object
+      additionalProperties: false
+      required: [reference, origin, destination, weight]
+      properties:
+        reference: { type: string, minLength: 1, maxLength: 64, pattern: "^[^\\x00-\\x1F\\x7F]*[^\\x00-\\x20\\x7F][^\\x00-\\x1F\\x7F]*$", description: "your order number; no control characters, not only spaces" }
+        origin: { $ref: "#/components/schemas/Address" }
+        destination: { $ref: "#/components/schemas/Address" }
+        weight: { $ref: "#/components/schemas/Weight" }
+    Shipment:
+      type: object
+      required: [id, object, reference, status, origin, destination, weight, tracking_number, created_at, updated_at]
+      properties:
+        id: { type: string, example: shp_9kQ2mX7aLp3VzR1c }
+        object: { type: string, const: shipment }
+        reference: { type: string }
+        status: { $ref: "#/components/schemas/ShipmentStatus" }
+        origin: { $ref: "#/components/schemas/Address" }
+        destination: { $ref: "#/components/schemas/Address" }
+        weight: { $ref: "#/components/schemas/Weight" }
+        tracking_number: { type: string, example: LF123456789GB }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ShipmentV1:
+      type: object
+      required: [id, reference, status, weight_grams, created_at]
+      properties:
+        id: { type: string }
+        reference: { type: string }
+        status: { type: string, enum: [created, in_transit, delivered, cancelled], description: v1 folds picked_up and out_for_delivery into in_transit }
+        weight_grams: { type: integer }
+        created_at: { type: string, format: date-time }
+    ShipmentPage:
+      type: object
+      required: [object, data, has_more]
+      properties:
+        object: { type: string, const: list }
+        data: { type: array, items: { $ref: "#/components/schemas/Shipment" } }
+        has_more: { type: boolean }
+    WebhookEndpointCreate:
+      type: object
+      additionalProperties: false
+      required: [url, events]
+      properties:
+        url: { type: string, format: uri, maxLength: 500, pattern: "^https?://[^\\x00-\\x20\\x7F]+$" }
+        events:
+          type: array
+          minItems: 1
+          items: { type: string, enum: [shipment.created, shipment.updated, shipment.delivered, shipment.cancelled] }
+    WebhookEndpoint:
+      type: object
+      required: [id, url, events, active, created_at]
+      properties:
+        id: { type: string }
+        url: { type: string }
+        events: { type: array, items: { type: string } }
+        active: { type: boolean }
+        created_at: { type: string, format: date-time }
+    WebhookEndpointWithSecret:
+      allOf:
+        - $ref: "#/components/schemas/WebhookEndpoint"
+        - type: object
+          required: [secret]
+          properties:
+            secret: { type: string, description: "whsec_..., shown once; verify Lanefield-Signature with it" }
+    Event:
+      type: object
+      required: [id, type, created_at, data, deliveries]
+      properties:
+        id: { type: string }
+        type: { type: string }
+        created_at: { type: string, format: date-time }
+        data: { type: object }
+        deliveries:
+          type: object
+          required: [delivered, pending, failed]
+          properties:
+            delivered: { type: integer }
+            pending: { type: integer }
+            failed: { type: integer }
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              message: { type: string }
