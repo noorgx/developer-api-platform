@@ -1,0 +1,83 @@
+{
+ "webhook endpoint created with a secret": {
+  "ok": true,
+  "detail": null
+ },
+ "create returns 201": {
+  "ok": true,
+  "detail": 201
+ },
+ "same Idempotency-Key replays the same shipment with 200": {
+  "ok": true,
+  "detail": [
+   200,
+   true
+  ]
+ },
+ "same key with another body is 409": {
+  "ok": true,
+  "detail": 409
+ },
+ "invalid body is 422 problem+json with field errors": {
+  "ok": true,
+  "detail": [
+   "weight.unit",
+   "weight.value"
+  ]
+ },
+ "OAuth2 client credentials token lists the account's shipments": {
+  "ok": true,
+  "detail": [
+   200,
+   200
+  ]
+ },
+ "no credentials is 401": {
+  "ok": true,
+  "detail": null
+ },
+ "v1 answers with Deprecation and Sunset headers and the v1 shape": {
+  "ok": true,
+  "detail": "Thu, 01 Jul 2027 00:00:00 GMT"
+ },
+ "burst over the free plan gets 429 with Retry-After": {
+  "ok": true,
+  "detail": [
+   9,
+   "1"
+  ]
+ },
+ "shipment reached delivered": {
+  "ok": true,
+  "detail": null
+ },
+ "every webhook delivery is correctly signed": {
+  "ok": true,
+  "detail": 10
+ },
+ "refused first deliveries were retried and then accepted": {
+  "ok": true,
+  "detail": [
+   "shipment.created",
+   "shipment.delivered",
+   "shipment.updated"
+  ]
+ },
+ "events show deliveries, none failed": {
+  "ok": true,
+  "detail": [
+   [
+    "shipment.delivered",
+    1
+   ],
+   [
+    "shipment.updated",
+    1
+   ],
+   [
+    "shipment.updated",
+    1
+   ]
+  ]
+ }
+}

@@ -1,0 +1,13 @@
+# Contract tests: uvx schemathesis==4.36.2 run contracts/openapi.yaml --checks all --exclude-checks unsupported_method,positive_data_acceptance
+# The API key comes from SCHEMATHESIS_API_KEY (a local test account).
+base-url = "http://localhost:8000"
+
+[auth.openapi.apiKey]
+api_key = "${SCHEMATHESIS_API_KEY}"
+
+# positive_data_acceptance is excluded on the command line: generated Idempotency-Key values repeat
+# across different bodies (409 by design), and local runs only allow webhook URLs to the test
+# receiver (422 for any other host), both of which this check counts as rejecting valid data.
+
+# unsupported_method is excluded on the command line: Kong's nginx refuses TRACE at the edge with a bare 405 and no Allow header, before any plugin runs.
+# The API behind it answers TRACE with 405 and Allow (checked directly on :8080).
