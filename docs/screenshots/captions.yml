@@ -1,0 +1,4 @@
+01-console-shipments.png: "Shipments moved to delivered by the carrier simulator"
+02-console-events.png: "Events with delivery counts and redeliver"
+03-console-webhooks.png: "Webhook endpoints and the signature format"
+04-api-reference.png: "Redoc reference built from the contract"
